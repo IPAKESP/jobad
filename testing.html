@@ -826,10 +826,34 @@ async function signOut() {
   dirty.clear(); CRED = null; S = { emps: [], forms: {} }; ui.id = null;
   document.body.classList.remove("is-admin"); whoAmI(); setSave(""); render();
 }
+/* LM ne DS ki assessment (objectives / BPI / set) mein kuch badla? Agar haan to "Send back to Direct Supervisor" nahi dikhta */
+function stableJson_(x) {
+  if (Array.isArray(x)) return "[" + x.map(stableJson_).join(",") + "]";
+  if (x && typeof x === "object") return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + stableJson_(x[k])).join(",") + "}";
+  return JSON.stringify(x === undefined ? null : x);
+}
+const lmCmp_ = (f) => stableJson_({ objs: f.objs || [], bpi: f.bpi || [], set: f.set || "" });
+const lmChangedFromDs = (f) => !!(f && f.ds) && lmCmp_(f) !== lmCmp_(f.ds);
+function syncReturnDs() {
+  const f = formOf(ui.id), e = empOf(ui.id);
+  const rb = $('[data-wf="return_ds"]');
+  if (rb) {
+    const hide = lmChangedFromDs(f);
+    rb.style.display = hide ? "none" : "";
+    const n = $("#rdsNote"); if (n) n.style.display = hide ? "" : "none";
+  }
+  const rh = $('[data-wf="return"]');
+  if (rh && e) {
+    const hide = stageOf(e) === "hod" && hodChangedFromLm(e, f);
+    rh.style.display = hide ? "none" : "";
+    const n = $("#rNote"); if (n) n.style.display = hide ? "" : "none";
+  }
+}
 function syncSubmit() {
   const on = dirty.has(ui.id), b = $("#submitBtn"), d = $("#discardBtn");
   if (b) b.disabled = !on;
   if (d) d.disabled = !on;
+  syncReturnDs();
 }
 /* called on every edit: marks the form as a draft (nothing is sent to the Sheet) */
 function touchForm(id) {
@@ -1951,12 +1975,51 @@ function dsPanelHTML(e, f) {
     ${sum}
     ${body}</section>`;
 }
-const DS_OPEN = {}, LM_OPEN = {};
+/* Band (locked) form: jab form is level ke liye closed ho to edit-form ki jagah yeh compact read-only panel dikhta hai */
+function closedPanelHTML(e, d, title, rateLbl, sub) {
+  const set = d.set || compSetFor(e.grade);
+  const ev = evaluate({ objs: d.objs, bpi: d.bpi, status: "submitted" });
+  const rows = (d.objs || []).map((o) => { const lv = achievementLevel(o.pct); return `<tr><td>${esc(o.obj)}</td><td class="num">${fmtN(o.w)}</td><td class="num">${o.pct ? fmtN(o.pct * 100) : "0"}%</td><td>${chip(lv, short(lv))}</td><td class="num">${fmtN(weighted(o.w, o.pct))}</td></tr>`; }).join("");
+  const brows = (COMP[set] || []).map((c, i) => `<tr><td>${esc(c.name === "OWNERSIP" ? "Ownership" : c.name[0] + c.name.slice(1).toLowerCase())}</td><td>${esc((d.bpi || [])[i] || "Select Rating")}</td></tr>`).join("");
+  const sum = `<div class="ds-sum"><span>IPI ${fmtN(ev.ipi)} ${chip(ev.ipiR, short(ev.ipiR))}</span><span>BPI ${fmtN(ev.bpi * 100)}% ${chip(ev.bpiR, short(ev.bpiR))}</span><span>Final ${codeTag(ev.code)} ${esc(ev.label)}</span></div>`;
+  return `<section class="sec ds-panel closed-panel"><h2>${esc(title)}</h2><p class="sub">${sub}</p>${sum}<div class="tbl-wrap"><table><thead><tr><th>Smart objective</th><th class="num">Weightage</th><th class="num">Achievement %</th><th>Level</th><th class="num">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Competency</th><th>${esc(rateLbl)}</th></tr></thead><tbody>${brows}</tbody></table></div></section>`;
+}
+/* Print: sirf final (approved) assessment. DS / LM / HOD ke alag panels aur stage headings print mein nahi aate */
+(function () {
+  const st = document.createElement("style");
+  st.textContent = "@media print{.ds-panel,.closed-panel,.stage-h{display:none!important}}@media screen{.scr-hide{display:none!important}}";
+  document.head.appendChild(st);
+})();
+const DS_OPEN = {}, LM_OPEN = {}, LMX_FB = {};
 document.addEventListener("toggle", (ev) => {
   const d = ev.target; if (!d || !d.classList) return;
-  if (d.classList.contains("ds-fold")) DS_OPEN[d.dataset.dsid] = d.open;
+  if (d.classList.contains("lm2")) LM_OPEN[d.dataset.dsid] = d.open;
+  else if (d.classList.contains("ds-fold")) DS_OPEN[d.dataset.dsid] = d.open;
   else if (d.classList.contains("lm-fold")) LM_OPEN[d.dataset.dsid] = d.open;
 }, true);
+/* Line Manager ka submit kiya hua version (f.lmx). Purane forms mein nahi hota: tab pehli baar kholne par saved form se le kar yaad rakhte hain */
+function lmSnapOf(e, f) {
+  if (f.lmx) return f.lmx;
+  if (!LMX_FB[e.id] && !dirty.has(e.id)) {
+    try { const sv = JSON.parse(SAVED[e.id]); LMX_FB[e.id] = { objs: sv.objs, bpi: sv.bpi, set: sv.set || "", rem: sv.lm || "", by: sv.submittedBy || "", at: sv.submittedAt || "" }; } catch (_) {}
+  }
+  return LMX_FB[e.id] || null;
+}
+const hodChangedFromLm = (e, f) => { const b = lmSnapOf(e, f); return !!b && lmCmp_(f) !== lmCmp_(b); };
+/* read-only Line Manager assessment panel (same look as the Direct supervisor panel) shown to the HOD */
+function lmPanelHTML(e, d) {
+  const set = d.set || compSetFor(e.grade);
+  const ev = evaluate({ objs: d.objs, bpi: d.bpi, status: "submitted" });
+  const rows = (d.objs || []).map((o) => { const lv = achievementLevel(o.pct); return `<tr><td>${esc(o.obj)}</td><td class="num">${fmtN(o.w)}</td><td class="num">${o.pct ? fmtN(o.pct * 100) : "0"}%</td><td>${chip(lv, short(lv))}</td><td class="num">${fmtN(weighted(o.w, o.pct))}</td></tr>`; }).join("");
+  const brows = (COMP[set] || []).map((c, i) => `<tr><td>${esc(c.name === "OWNERSIP" ? "Ownership" : c.name[0] + c.name.slice(1).toLowerCase())}</td><td>${esc((d.bpi || [])[i] || "Select Rating")}</td></tr>`).join("");
+  const subTxt = `Submitted by ${esc(d.by || "")}${d.at ? " · " + esc(new Date(d.at).toLocaleString("en-GB")) : ""}`;
+  const sum = `<div class="ds-sum"><span>IPI ${fmtN(ev.ipi)} ${chip(ev.ipiR, short(ev.ipiR))}</span><span>BPI ${fmtN(ev.bpi * 100)}% ${chip(ev.bpiR, short(ev.bpiR))}</span><span>Final ${codeTag(ev.code)} ${esc(ev.label)}</span></div>`;
+  const body = `<div class="tbl-wrap"><table><thead><tr><th>Smart objective</th><th class="num">Weightage</th><th class="num">Achievement %</th><th>Level</th><th class="num">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Competency</th><th>Line manager rating</th></tr></thead><tbody>${brows}</tbody></table></div>
+    <div class="ds-comment"><b>Line manager comments</b><p>${esc(d.rem || "–")}</p></div>`;
+  return `<section class="sec ds-panel"><details class="ds-fold lm2" data-dsid="${e.id}"${LM_OPEN[e.id] ? " open" : ""}><summary><span class="ds-h">Line manager assessment</span><span class="ds-hint"></span></summary><p class="sub">${subTxt}. Read-only: it is kept separate from the HOD’s assessment.</p>${sum}<div class="ds-more">${body}</div></details></section>`;
+}
 window.addEventListener("beforeprint", () => { document.querySelectorAll(".ds-fold,.lm-fold").forEach((d) => { d.dataset.wasOpen = d.open ? "1" : ""; d.open = true; }); });
 window.addEventListener("afterprint", () => { document.querySelectorAll(".ds-fold,.lm-fold").forEach((d) => { d.open = !!d.dataset.wasOpen; }); });
 
@@ -2007,26 +2070,39 @@ wfDecorate = function () {
     const ipiSec = $("table.ipi") && $("table.ipi").closest(".sec"), bpiS = $("table.bpi") && $("table.bpi").closest(".sec");
     const finSec = $("#fIpi") && $("#fIpi").closest(".sec"), cmSec = cm && cm.closest(".sec");
     const head = (t, sub) => `<section class="sec stage-h"><h2>${t}</h2><p class="sub">${sub}</p></section>`;
-    if ((sg === "lm" || sg === "admin" || (sg === "hod" && !wf)) && st !== "dsdraft" && ipiSec) {
+    if ((sg === "lm" || sg === "admin" || (sg === "hod" && !wf)) && st !== "dsdraft" && ipiSec && (edit || sg === "admin") && !(sg === "admin" && wf && !e.solo && (st === "submitted" || st === "approved"))) {
       ipiSec.insertAdjacentHTML("beforebegin", head("Line Manager Assessment", !(st === "draft" && edit)
         ? "The assessment below currently shows the Direct Supervisor's last submitted assessment. If you make any changes here, your edited version will go to the HOD as the final draft. The Direct Supervisor's original assessment is saved in the record above and stays unchanged"
         : f.ds
         ? "The assessment below currently shows the Direct Supervisor’s last submitted assessment. If you make any changes here, your edited version will go to the HOD as the final draft. The Direct Supervisor’s original assessment is saved in the record above and stays unchanged."
         : "Complete the objectives, BPI ratings and comments below. This version will go to the HOD."));
-    } else if (sg === "hod" && wf && !e.solo && ipiSec && bpiS && finSec && cmSec && (st === "submitted" || st === "approved")) {
-      const ev = evaluate(f);
-      const fold = document.createElement("details");
-      fold.className = "sec lm-fold"; fold.dataset.dsid = e.id; if (LM_OPEN[e.id]) fold.open = true;
-      fold.innerHTML = `<summary><span class="ds-h">Line Manager Assessment</span><span class="ds-hint"></span></summary><p class="sub">Submitted by ${esc(f.submittedBy || "")}${f.submittedAt ? " · " + esc(new Date(f.submittedAt).toLocaleString("en-GB")) : ""}. Read-only.</p><div class="ds-sum"><span>IPI ${fmtN(ev.ipi)} ${chip(ev.ipiR, short(ev.ipiR))}</span><span>BPI ${fmtN(ev.bpi * 100)}% ${chip(ev.bpiR, short(ev.bpiR))}</span><span>Final ${codeTag(ev.code)} ${esc(ev.label)}</span></div><div class="ds-more"></div>`;
-      ipiSec.parentNode.insertBefore(fold, ipiSec);
-      const more = fold.querySelector(".ds-more"); [ipiSec, bpiS, finSec].forEach((x) => more.appendChild(x));
-      cmSec.insertAdjacentHTML("beforebegin", head("HOD Assessment", "Add your HOD comments and confirm the promotion recommendation below. The Direct Supervisor and Line Manager assessments are saved in the records above."));
+    } else if ((sg === "hod" || sg === "admin") && wf && !e.solo && ipiSec && (st === "submitted" || st === "approved")) {
+      const snap = lmSnapOf(e, f);
+      if (snap) ipiSec.insertAdjacentHTML("beforebegin", lmPanelHTML(e, snap));
+      ipiSec.insertAdjacentHTML("beforebegin", head(st === "approved" ? "HOD Assessment – final" : "HOD Assessment", sg === "admin"
+        ? (st === "approved" ? `This is the final assessment approved by ${esc(f.approvedBy || "the HOD")}${f.approvedAt ? " · " + esc(new Date(f.approvedAt).toLocaleString("en-GB")) : ""}. The Direct Supervisor’s and Line Manager’s original assessments are saved in the records above.` : "The assessment below is the HOD’s current version (it starts from the Line Manager’s submitted assessment). The Direct Supervisor’s and Line Manager’s original assessments are saved in the records above.")
+        : st === "submitted" && edit
+        ? "The assessment below currently shows the Line Manager’s submitted assessment. You can edit it as HOD. If you make any changes, your edited version becomes the final assessment. The Direct Supervisor’s and Line Manager’s original assessments are saved in the records above and stay unchanged."
+        : "This is the HOD’s assessment. The Direct Supervisor’s and Line Manager’s assessments are saved in the records above."));
     }
   }
   const star = (cid) => { const l = $('label[for="' + cid + '"]'); if (l && !/\*/.test(l.textContent)) l.textContent += " *"; };
   if (edit && sg === "ds" && st === "dsdraft") star("c_dsrem");
   if (edit && sg === "lm") star("c_lm");
   if (edit && sg === "hod") star("c_hod");
+
+  /* closed form: edit-form ki jagah compact read-only panel (DS panel jaisa) */
+  const ipiSec2 = $("table.ipi") && $("table.ipi").closest(".sec"), bpiS2 = $("table.bpi") && $("table.bpi").closest(".sec");
+  if (!edit && sg && sg !== "admin" && ipiSec2 && bpiS2) {
+    const cur = { objs: f.objs, bpi: f.bpi, set: f.set };
+    let d, title, rate, subx;
+    if (sg === "ds") { d = f.ds; title = "Direct supervisor assessment"; rate = "Direct supervisor rating"; }
+    else if (sg === "lm") { d = f.lmx || cur; title = e.ds ? "Line manager assessment" : "Assessment"; rate = e.ds ? "Line manager rating" : "Rating"; }
+    else { d = cur; title = wf ? "HOD assessment" : "Assessment"; rate = wf ? "HOD rating" : "Rating"; }
+    subx = "Read-only: this assessment is locked for you.";
+    if (d && !(sg === "ds" && f.ds)) ipiSec2.insertAdjacentHTML("beforebegin", closedPanelHTML(e, d, title, rate, subx));   // DS ka apna panel pehle se upar hai
+    ipiSec2.classList.add("scr-hide"); bpiS2.classList.add("scr-hide");   // sirf screen par chhupte hain; print mein final form aata hai
+  }
 
   /* locking */
   const lockAll = (except) => {
@@ -2035,7 +2111,6 @@ wfDecorate = function () {
     $$('[data-act="add-obj"],[data-act="del-obj"]').forEach((b) => { b.disabled = true; });
   };
   if (!edit) lockAll();
-  else if (sg === "hod" && wf) lockAll("#c_hod");       // with a DS stage the HOD writes only HOD comments
 
   const sb = $("#submitBtn");
   if (sb) { if (edit) { if (sb.lastChild) sb.lastChild.textContent = "Save draft"; } else if (sb.parentElement) sb.parentElement.style.display = "none"; }
@@ -2053,7 +2128,7 @@ wfDecorate = function () {
   if (st === "approved") hint = "This form has been finally approved and is locked.";
   else if (st === "dsdraft") hint = sg === "lm" ? "This form is currently with the Direct Supervisor. You can also edit it (your changes are recorded in the history), but only the Direct Supervisor can submit it to you." : edit ? "Complete your assessment and comments, then click “Submit to Line Manager”. After you submit, your stage is locked unless the Line Manager sends it back." : "This form is with the Direct Supervisor and is locked for you.";
   else if (st === "draft") hint = edit ? (f.ds ? "The Direct Supervisor’s assessment is shown above (read-only). Complete your own assessment and comments, then click “Submit to HOD”, or send it back to the Direct Supervisor with a reason." : "Complete the assessment. Once finished, click “Submit to HOD”.") : "This form is with the Line Manager and is locked for you.";
-  else if (st === "submitted") hint = edit ? (wf ? "Review the Direct Supervisor and Line Manager assessments. You can add HOD comments, then approve the form or send it back to the Line Manager with a reason." : "Review the assessment as HOD. Make changes if necessary, then approve it or send it back to the Line Manager.") : "The form is under HOD review and is locked for you.";
+  else if (st === "submitted") hint = edit ? (wf ? "Review the Direct Supervisor and Line Manager assessments above. You can edit the HOD assessment below and add HOD comments, then approve the form. If you make no changes you can also send it back to the Line Manager with a reason." : "Review the assessment as HOD. Make changes if necessary, then approve it or send it back to the Line Manager.") : "The form is under HOD review and is locked for you.";
   if (st === "draft" && edit && e.solo) hint = "Aap is employee ke DS, Line Manager aur HOD hain. Form mukammal karein, promotion Yes/No dein, HOD comments likhein aur seedha “Approve final assessment” karein.";
   else if (st === "draft" && edit && e.dsLm && sg === "lm") hint = "Aap is employee ke Direct Supervisor aur Line Manager dono hain. Assessment mukammal karein aur seedha “Submit to HOD” karein.";
   if (canSubmit && !promoOk && !e.solo) hint = "Confirm the Direct Supervisor’s promotion recommendation (or change it) and write your comments before “Submit to HOD”.";
@@ -2066,10 +2141,10 @@ wfDecorate = function () {
   const apr = st === "approved" && f.approvedBy ? `<div class="msg ok">${ico("check", 16)}<span>Approved by ${esc(f.approvedBy)}${f.approvedAt ? " · " + esc(new Date(f.approvedAt).toLocaleString("en-GB")) : ""}</span></div>` : "";
   const btns =
     (canSubmitLM ? `<button class="btn" data-wf="submit_lm" ${pOk("ds") ? "" : 'data-blocked="1"'}>${ico("right")}Submit to Line Manager</button>` : "") +
-    (canReturnDS ? `<button class="btn ghost" data-wf="return_ds">${ico("left")}Send back to Direct Supervisor</button>` : "") +
+    (canReturnDS ? `<button class="btn ghost" data-wf="return_ds"${lmChangedFromDs(f) ? ' style="display:none"' : ""}>${ico("left")}Send back to Direct Supervisor</button><span id="rdsNote" class="sub" style="${lmChangedFromDs(f) ? "" : "display:none;"}align-self:center">You changed the assessment, so it can no longer be sent back to the Direct Supervisor. Submit it to the HOD.</span>` : "") +
     (canSubmit ? `<button class="btn" data-wf="submit" ${promoOk ? "" : 'data-blocked="1"'}>${ico("right")}Submit to HOD</button>` : "") +
     (canApprove ? `<button class="btn" data-wf="approve" ${pOk("hod") || (st === "draft" && !e.solo) ? "" : 'data-blocked="1"'}>${ico("check")}Approve final assessment</button>` : "") +
-    (canReturn ? `<button class="btn ghost" data-wf="return">${ico("left")}Send back to Line Manager</button>` : "") +
+    (canReturn ? `<button class="btn ghost" data-wf="return"${sg === "hod" && hodChangedFromLm(e, f) ? ' style="display:none"' : ""}>${ico("left")}Send back to Line Manager</button><span id="rNote" class="sub" style="${sg === "hod" && hodChangedFromLm(e, f) ? "" : "display:none;"}align-self:center">You changed the assessment, so it can no longer be sent back to the Line Manager. Approve the final assessment.</span>` : "") +
     (canReopen ? `<button class="btn ghost" data-wf="reopen">${ico("reset")}Reopen</button>` : "");
   const hl = hist.slice(-8).reverse().map((x) => `<li>${esc(WF_ACT[x.a] || x.a)} · ${esc(x.by)}${x.r && PLOG_ROLE[x.r] ? " (" + PLOG_ROLE[x.r] + ")" : ""} · ${esc(new Date(x.t).toLocaleString("en-GB"))}${x.n ? " — " + esc(x.n) : ""}</li>`).join("");
   const wfHTML = `<section class="glass wf no-print"><div class="wf-top"><span class="chip ${ST_CHIP[st] || "chip-na"} lg">${esc(label)}</span><div class="wf-btns">${btns}</div></div><p>${esc(hint)}</p>${ret}${apr}${hl ? `<details><summary>History</summary><ul>${hl}</ul></details>` : ""}</section>`;
@@ -2103,10 +2178,12 @@ wfAct = async function (action) {
     if (!(await confirmBox(T[0], T[1], T[2]))) return;
   }
   setSave("Saving…");
+  const sentCmp = (dirty.has(id) && (action === "approve" || action === "submit")) ? lmCmp_(JSON.parse(snap(id))) : null;
   run().withSuccessHandler((r) => {
     S.forms[id] = r; SAVED[id] = JSON.stringify(r); dirty.delete(id);
     setSave(dirty.size ? `Unsaved changes (${dirty.size}).` : "All changes saved to the Google Sheet");
     PROMO_FOR = null; render(); window.scrollTo(0, 0); toast(WF_ACT[action]);
+    if (sentCmp && r && lmCmp_(r) !== sentCmp) alert("Warning: the server did not save your changes to the assessment. The Google Apps Script (Code.gs) is still the OLD version. Please deploy the new Code.gs as a NEW VERSION (Deploy > Manage deployments > Edit > New version) and then redo your changes.");
   }).withFailureHandler((err) => { setSave("Not saved"); toast(errMsg(err)); }).workflow(CRED, id, action, note, dirty.has(id) ? JSON.parse(snap(id)) : null);
 };
 
@@ -2520,7 +2597,7 @@ body.no-print-role [data-act="print"]{display:none!important}
   .comments .field{padding-bottom:10px}
   .comments .emp-field{grid-column:1/-1}
   .comments textarea{min-height:90px!important;height:90px!important;font-size:10.5px!important}
-  .comments #c_emp{min-height:170px!important;height:170px!important}
+  .comments #c_emp{min-height:150px!important;height:150px!important}
   .comments .sign{height:28px!important}
 }
 </style>
@@ -2573,7 +2650,7 @@ body.no-print-role [data-act="print"]{display:none!important}
   html body .comments .field{padding-bottom:14px!important}
   html body .comments .field label{font-size:9.5px!important;margin-bottom:2px!important}
   html body .comments textarea{min-height:52px!important;height:52px!important;font-size:9.5px!important;padding:3px 5px!important}
-  html body .comments #c_emp{min-height:64px!important;height:130px!important}
+  html body .comments #c_emp{min-height:150px!important;height:150px!important;overflow:hidden!important}
   html body .comments .sign{height:42px!important;margin-top:6px!important}
   html body .comments .sign span{font-size:8.5px!important;bottom:-11px!important}
   html body .sec-actions,html body .msgs{display:none!important}
