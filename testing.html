@@ -964,7 +964,7 @@ function viewGuidelines() {
   <div class="two">
     <section class="glass pad card"><h2>Individual Performance Indicator (IPI)</h2><p class="sub">Evaluates work performance through SMART objectives.</p>
       <ul class="rules">
-        <li>Add a minimum of 4 and a maximum of 7 SMART objectives (Specific, Measurable, Achievable, Relevant, Time-bound).</li>
+        <li>Add a minimum of 4 and a maximum of 10 SMART objectives (Specific, Measurable, Achievable, Relevant, Time-bound).</li>
         <li>Assign a weightage to each objective so the total equals 100%.<span class="note">Do not allocate more than 30% weightage to any single objective.</span></li>
         <li>For each objective, enter the achievement percentage based on the employee’s performance against the defined achievement level.</li>
         <li>The form calculates each achievement rating, and the overall IPI rating from the aggregated score, automatically.</li></ul>
@@ -1127,11 +1127,11 @@ function viewForm() {
   <article class="glass paper">
     <header class="paper-head"><div><h1>IPAK Performance Assessment Form – 2026</h1><p>${esc(e.name)} · ${esc(e.desig)}</p></div><div class="final"><div><small>Final rating</small><b id="hdrCode"></b></div><span id="hdrLabel" style="font-weight:600"></span></div></header>
     <section class="sec"><h2>Employee information</h2><div class="info"><div>${rowsInfo([["Employee ID", e.id], ["Name", esc(e.name)], ["Designation", esc(e.desig)], ["Department", esc(e.dept)], ["Sub department", esc(e.section)]])}</div><div>${rowsInfo([["Grade", esc(e.grade)], ["Line manager", esc(e.sup)], ["Head of department", esc(e.hod)], ["Date of joining", fmtDate(e.doj)], ["Performance rating 2025", esc(e.perf25 || "N/A")]])}</div></div></section>
-    <section class="sec"><h2>Individual Performance Indicator – IPI</h2><p class="sub">Add 4 to 7 SMART objectives. Weightage must total 100.</p>
+    <section class="sec"><h2>Individual Performance Indicator – IPI</h2><p class="sub">Add 4 to 10 SMART objectives. Weightage must total 100.</p>
       <div class="tbl-wrap table-scroll"><table class="ipi stack"><thead><tr><th rowspan="2">Smart objective</th><th class="grp" colspan="3">Achievement level</th><th rowspan="2" class="num">Weightage</th><th rowspan="2">Achievement</th><th rowspan="2" class="num">Achievement %</th><th rowspan="2">Level</th><th rowspan="2" class="num">Score</th><th rowspan="2" class="no-print"><span class="sr">Remove</span></th></tr><tr><th>A – Exceed</th><th>B – Meet</th><th>C – Below</th></tr></thead>
         <tbody id="ipiBody">${f.objs.map(ipiRow).join("")}</tbody>
         <tfoot><tr><td colspan="4" class="lab nolab">Total weightage</td><td class="num nolab" id="wTotal"></td><td class="lab nolab" colspan="2">IPI total score</td><td class="nolab" id="ipiTotal"></td><td class="nolab" colspan="2"></td></tr><tr><td colspan="7" class="lab nolab">IPI final rating</td><td class="nolab" colspan="3" id="ipiRating"></td></tr></tfoot></table></div>
-      <div class="sec-actions"><button class="btn ghost" data-act="add-obj" ${f.objs.length >= 7 ? "disabled" : ""}>${ico("plus")}Add smart objective</button><span style="color:var(--ink2);font-size:14px">${f.objs.length} of 7 objectives</span></div><div class="msgs" id="ipiMsgs"></div></section>
+      <div class="sec-actions"><button class="btn ghost" data-act="add-obj" ${f.objs.length >= 10 ? "disabled" : ""}>${ico("plus")}Add smart objective</button><span style="color:var(--ink2);font-size:14px">${f.objs.length} of 10 objectives</span></div><div class="msgs" id="ipiMsgs"></div></section>
     <section class="sec"><div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start"><div><h2>Behaviour Performance Indicator – BPI</h2><p class="sub" style="margin-bottom:0"></p></div>
       <label class="field no-print" style="min-width:210px"><span style="display:block;font-size:13.5px;color:var(--ink2);margin-bottom:5px">Competency indicators for</span><select data-f="set"><option value="mgr"${set === "mgr" ? " selected" : ""}>Managers</option><option value="all"${set === "all" ? " selected" : ""}>All employees</option></select></label></div>
       <div class="tbl-wrap table-scroll" style="margin-top:16px"><table class="bpi stack"><thead><tr><th>Competency</th><th>Developed behaviour indicators</th><th>Need improvement indicators</th><th>Achievement level</th></tr></thead><tbody>${COMP[set].map((c, i) => bpiRow(c, i, f.bpi[i])).join("")}</tbody>
@@ -1316,7 +1316,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (act === "prev" || act === "next") { const i = S.emps.findIndex((x) => x.id === ui.id) + (act === "next" ? 1 : -1); if (S.emps[i]) { ui.id = S.emps[i].id; render(); window.scrollTo(0, 0); } return; }
-  if (act === "add-obj") { const f = curForm(); if (f.objs.length < 7) { f.objs.push(blankObj()); touchForm(ui.id); keepScroll(render); } return; }
+  if (act === "add-obj") { const f = curForm(); if (f.objs.length < 10) { f.objs.push(blankObj()); touchForm(ui.id); keepScroll(render); } return; }
   if (act === "del-obj") { const f = curForm(); f.objs.splice(Number(t.dataset.i), 1); touchForm(ui.id); keepScroll(render); return; }
   if (act === "print") { try { window.print(); } catch (e) { toast("Use your browser’s print shortcut"); } return; }
   if (act === "theme") { const n = curTheme() === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = n; try { localStorage.setItem(THEME_KEY, n); } catch (e) {} return keepScroll(render); }
@@ -1391,11 +1391,11 @@ function scopeBar() {
   if (ui.co && !compsOf().includes(ui.co)) ui.co = "";
   if (ui.rd && !deptsOf().includes(ui.rd)) ui.rd = "";
   if (ui.rs && !secsOf().includes(ui.rs)) ui.rs = "";
-  const d = deptsOf(), showDept = d.length > 1 || isAdmin();
+  const d = deptsOf(), showDept = true;
   const opt = (a, cur) => a.map((x) => `<option${x === cur ? " selected" : ""}>${esc(x)}</option>`).join("");
-  const comp = compsOf().length > 1 || isAdmin() ? `<label><span class="sr">Company</span><select id="sco"><option value="">All companies</option>${opt(compsOf(), ui.co)}</select></label>` : "";
+  const comp = `<label><span class="sr">Company</span><select id="sco"><option value="">All companies</option>${opt(compsOf(), ui.co)}</select></label>`;
   const dept = showDept ? `<label><span class="sr">Department</span><select id="sdept"><option value="">All departments</option>${opt(d, ui.rd)}</select></label><label><span class="sr">Section</span><select id="ssec"><option value="">All sections</option>${opt(secsOf(), ui.rs)}</select></label>` : "";
-  const stat = CLOUD ? `<label><span class="sr">Status</span><select id="sstat"><option value="">All status</option>${Object.keys(ST_SHORT).map((k) => `<option value="${k}"${ui.st === k ? " selected" : ""}>${ST_SHORT[k]}</option>`).join("")}</select></label>` : "";
+  const stat = `<label><span class="sr">Status</span><select id="sstat"><option value="">All status</option>${Object.keys(ST_SHORT).map((k) => `<option value="${k}"${ui.st === k ? " selected" : ""}>${ST_SHORT[k]}</option>`).join("")}</select></label>`;
   const active = !!(ui.co || ui.rd || ui.rs || ui.st);
   const clr = `<button class="btn ghost" data-act="clear-filters" ${active ? "" : "disabled"}>${ico("reset")}Clear filters</button>`;
   return `<div class="picker scope-bar no-print">${comp}${dept}${stat}${clr}<span style="color:var(--ink2);font-size:13.5px">${scoped().length} employees</span></div>`;
@@ -2129,8 +2129,8 @@ wfDecorate = function () {
   else if (st === "dsdraft") hint = sg === "lm" ? "This form is currently with the Direct Supervisor. You can also edit it (your changes are recorded in the history), but only the Direct Supervisor can submit it to you." : edit ? "Complete your assessment and comments, then click “Submit to Line Manager”. After you submit, your stage is locked unless the Line Manager sends it back." : "This form is with the Direct Supervisor and is locked for you.";
   else if (st === "draft") hint = edit ? (f.ds ? "The Direct Supervisor’s assessment is shown above (read-only). Complete your own assessment and comments, then click “Submit to HOD”, or send it back to the Direct Supervisor with a reason." : "Complete the assessment. Once finished, click “Submit to HOD”.") : "This form is with the Line Manager and is locked for you.";
   else if (st === "submitted") hint = edit ? (wf ? "Review the Direct Supervisor and Line Manager assessments above. You can edit the HOD assessment below and add HOD comments, then approve the form. If you make no changes you can also send it back to the Line Manager with a reason." : "Review the assessment as HOD. Make changes if necessary, then approve it or send it back to the Line Manager.") : "The form is under HOD review and is locked for you.";
-  if (st === "draft" && edit && e.solo) hint = "Aap is employee ke DS, Line Manager aur HOD hain. Form mukammal karein, promotion Yes/No dein, HOD comments likhein aur seedha “Approve final assessment” karein.";
-  else if (st === "draft" && edit && e.dsLm && sg === "lm") hint = "Aap is employee ke Direct Supervisor aur Line Manager dono hain. Assessment mukammal karein aur seedha “Submit to HOD” karein.";
+  if (st === "draft" && edit && e.solo) hint = "You are the Direct Supervisor, Line Manager and HOD of this employee. Complete the form, select the Promotion Yes/No, write your HOD comments and click “Approve final assessment”.";
+  else if (st === "draft" && edit && e.dsLm && sg === "lm") hint = "You are both the Direct Supervisor and Line Manager of this employee. Complete the assessment and click “Submit to HOD”.";
   if (canSubmit && !promoOk && !e.solo) hint = "Confirm the Direct Supervisor’s promotion recommendation (or change it) and write your comments before “Submit to HOD”.";
   if (canSubmitLM && !pOk("ds")) hint = "Select Yes or No in the Promotion recommendation and write your comments before “Submit to Line Manager”.";
   if (canApprove && st === "submitted" && !pOk("hod")) hint = "Confirm or change the Promotion recommendation and write your HOD comments before approving.";
