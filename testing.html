@@ -1591,12 +1591,14 @@ const canPromo = (e) => {
   const pp = promoOf(e.id); if (pp && pp.locked && pp.locked[sg]) return false;   // form submit ho chuka -> lock
   if (sg === "ds") return st === "dsdraft";
   if (sg === "lm") return st === "draft";
-  if (sg === "hod") return e.ds && !e.solo ? st === "submitted" : (st === "draft" || st === "submitted");
+  if (sg === "sm") return st === "smdraft";
+  if (sg === "dm") return st === "dmdraft";
+  if (sg === "hod") return (e.ds || e.ext) && !e.solo ? st === "submitted" : (st === "draft" || st === "submitted");
   return false;
 };
-const promoStepDone = (e, key) => { const p = promoOf(e.id); if (!p) return false; if (isAdmin() || !e.ds || !p.steps) return true; return !!p.steps[key]; };
-const STEP_LBL = { ds: "Direct supervisor", lm: "Line manager", hod: "HOD" };
-const promoStepsHTML = (p) => { const s = p && p.steps; if (!s) return ""; return ["ds", "lm", "hod"].filter((k) => s[k]).map((k) => `<span class="chip ${s[k].d === "yes" ? "chip-a" : "chip-c"}">${STEP_LBL[k]}: ${s[k].d === "yes" ? "Yes" : "No"}${s[k].c ? " ✓" : ""}</span>`).join(""); };
+const promoStepDone = (e, key) => { const p = promoOf(e.id); if (!p) return false; if (isAdmin() || (!e.ds && !e.ext) || !p.steps) return true; return !!p.steps[key]; };
+const STEP_LBL = { ds: "Direct supervisor", lm: "Line manager", sm: "Senior manager", dm: "Deputy manager", hod: "HOD" };
+const promoStepsHTML = (p) => { const s = p && p.steps; if (!s) return ""; return ["ds", "lm", "sm", "dm", "hod"].filter((k) => s[k]).map((k) => `<span class="chip ${s[k].d === "yes" ? "chip-a" : "chip-c"}">${STEP_LBL[k]}: ${s[k].d === "yes" ? "Yes" : "No"}${s[k].c ? " ✓" : ""}</span>`).join(""); };
 const pDate = (t) => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); };
 const promoWait = () => (PROMO_ERR ? "Could not load promotions. Check that Code.gs is updated and redeployed." : "Loading promotions from the Google Sheet…");
 
@@ -1690,7 +1692,7 @@ function promoOpen(id) {
 /* card on the assessment form, just above the "Save changes" bar */
 function promoCardHTML(e) {
   const p = promoOf(e.id), can = canPromo(e), id = e.id, sg = stageOf(e);
-  const needsConfirm = !!(can && p && p.steps && (sg === "ds" || sg === "lm" || sg === "hod") && !p.steps[sg]);
+  const needsConfirm = !!(can && p && p.steps && (sg === "ds" || sg === "lm" || sg === "sm" || sg === "dm" || sg === "hod") && !p.steps[sg]);
   const confirmBtn = (yes) => needsConfirm ? `<button class="btn" data-pr="confirm" data-id="${id}">${ico("check")}Confirm: ${yes ? "Yes" : "No"}</button>` : "";
   let chipH = "", sum = "", btns = "";
   if (!promoReady()) chipH = `<span class="chip chip-na">${PROMO_ERR ? "Could not load" : "Loading…"}</span>`;
@@ -1968,7 +1970,7 @@ function dsPanelHTML(e, f) {
   const body = `<div class="tbl-wrap"><table><thead><tr><th>Smart objective</th><th class="num">Weightage</th><th class="num">Achievement %</th><th>Level</th><th class="num">Score</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="tbl-wrap"><table><thead><tr><th>Competency</th><th>Direct supervisor rating</th></tr></thead><tbody>${brows}</tbody></table></div>
     <div class="ds-comment"><b>Direct supervisor comments</b><p>${esc(d.rem || "–")}</p></div>`;
-  if (stageOf(e) === "lm" || stageOf(e) === "hod") {      // Line Manager / HOD: pehle sirf DS ki assessment ka summary, click par poora form
+  if (["lm", "sm", "dm", "hod"].includes(stageOf(e))) {      // Line Manager / SM / DM / HOD: pehle sirf DS ki assessment ka summary, click par poora form
     return `<section class="sec ds-panel"><details class="ds-fold" data-dsid="${e.id}"${DS_OPEN[e.id] ? " open" : ""}><summary><span class="ds-h">Direct supervisor assessment</span><span class="ds-hint"></span></summary><p class="sub">${subTxt}. Read-only: it is kept separate from the next levels’ assessments.</p>${sum}<div class="ds-more">${body}</div></details></section>`;
   }
   return `<section class="sec ds-panel"><h2>Direct supervisor assessment</h2><p class="sub">${subTxt}. Read-only: it is kept separate from the Line Manager’s assessment and cannot be changed by the Line Manager or HOD.</p>
@@ -2006,7 +2008,7 @@ function lmSnapOf(e, f) {
   }
   return LMX_FB[e.id] || null;
 }
-const hodChangedFromLm = (e, f) => { const b = lmSnapOf(e, f); return !!b && lmCmp_(f) !== lmCmp_(b); };
+const hodChangedFromLm = (e, f) => { const c = chainOf(e), p = c[c.indexOf("hod") - 1]; const b = p === "lm" ? lmSnapOf(e, f) : f[SNAPK[p]]; return !!b && lmCmp_(f) !== lmCmp_(b); };
 /* read-only Line Manager assessment panel (same look as the Direct supervisor panel) shown to the HOD */
 function lmPanelHTML(e, d) {
   const set = d.set || compSetFor(e.grade);
@@ -2044,7 +2046,7 @@ wfDecorate = function () {
   if (!CLOUD || !CRED || ui.view !== "form") return;
   const paper = $(".paper"), e = empOf(ui.id);
   if (!paper || !e) return;
-  const f = formOf(e.id), st = stOf(e.id), sg = stageOf(e), edit = canEditNow(e), wf = !!e.ds && !e.solo, hist = f.hist || [], last = hist[hist.length - 1];
+  const f = formOf(e.id), st = stOf(e.id), sg = stageOf(e), edit = canEditNow(e), wf = (!!e.ds || !!e.ext) && !e.solo, hist = f.hist || [], last = hist[hist.length - 1];
 
   /* employee information: show the Direct Supervisor next to the Line Manager */
   const lmRow = $$(".paper .info .row").find((r) => /line manager/i.test(r.firstElementChild.textContent));
@@ -2251,7 +2253,7 @@ function notifItems() {
     const st = stOf(e.id), sg = stageOf(e);
     const h = (f.hist || []).filter((x) => x.a !== "edit_lm"), last = h[h.length - 1];
     if (!last) return;
-    if ((st === "draft" && last.a === "return" && sg === "lm") || (st === "dsdraft" && last.a === "return_ds" && sg === "ds")) ret.push({ e, last });
+    if (/^return/.test(last.a) && ({ dsdraft: "ds", draft: "lm", smdraft: "sm", dmdraft: "dm", submitted: "hod" })[st] === sg) ret.push({ e, last });
   });
   if (isAdmin() && promoReady()) S.emps.forEach((e) => { const p = promoOf(e.id); if (p && pStat(e.id) === "recommended" && (!p.steps || p.steps.hod)) promo.push({ e, p }); });
   return { ret, promo };
@@ -2548,6 +2550,226 @@ setSave = function (t) {
     if (dd) dd.addEventListener("close", () => SaveFx.hide(true), { once: true });
   };
 })();
+/* ===== SENIOR MANAGER (SM) + DEPUTY MANAGER (DM) STAGES — Technical & Projects only ===== */
+ROLE_LABEL.sm = "Senior manager"; ROLE_LABEL.dm = "Deputy manager";
+ROLE_PAGES.sm = ROLE_PAGES.dm = ["guidelines", "dashboard", "employees", "form", "report", "promotions"];
+PLOG_ROLE.sm = "Senior manager"; PLOG_ROLE.dm = "Deputy manager";
+ST_LABEL.smdraft = "Draft – with Senior Manager"; ST_LABEL.dmdraft = "Draft – with Deputy Manager";
+ST_CHIP.smdraft = "chip-na"; ST_CHIP.dmdraft = "chip-na";
+(function () {
+  const old = Object.assign({}, ST_SHORT);
+  Object.keys(ST_SHORT).forEach((k) => delete ST_SHORT[k]);
+  ["dsdraft", "draft"].forEach((k) => { if (old[k]) ST_SHORT[k] = old[k]; });
+  ST_SHORT.smdraft = "With Senior Manager"; ST_SHORT.dmdraft = "With Deputy Manager";
+  Object.keys(old).forEach((k) => { if (!(k in ST_SHORT)) ST_SHORT[k] = old[k]; });
+})();
+WF_ACT.submit_sm = "Sent onward by Senior Manager"; WF_ACT.submit_dm = "Sent to HOD by Deputy Manager";
+WF_ACT.return_sm = "Returned by Senior Manager"; WF_ACT.return_dm = "Returned by Deputy Manager";
+
+const NL = { ds: "Direct Supervisor", lm: "Line Manager", sm: "Senior Manager", dm: "Deputy Manager", hod: "HOD" };
+const SNAPK = { ds: "ds", lm: "lmx", sm: "smx", dm: "dmx" };
+/* stages of this employee's form (same logic as chain_ in Code.gs) */
+const chainOf = (e) => {
+  const c = [];
+  if (e.ds && !e.dsLm) c.push("ds");
+  c.push("lm");
+  if (e.ext) { if (e.sm && !e.lmSm) c.push("sm"); if (e.dm && !e.smDm) c.push("dm"); }
+  c.push("hod");
+  return c;
+};
+const changedFromPrev = (e, f, k) => { const c = chainOf(e), b = f[SNAPK[c[c.indexOf(k) - 1]]]; return !!b && lmCmp_(f) !== lmCmp_(b); };
+
+stageOf = function (e) {
+  if (isAdmin()) return "admin";
+  const p = nm(ME.person); if (!p) return null;
+  const allow = { ds: ["ds"], lm: ["lm", "ds"], sm: ["sm", "dm", "lm", "ds"], dm: ["dm", "sm", "lm", "ds"], hod: ["hod", "dm", "sm", "lm", "ds"] }[ME.role] || [];
+  const c = [];
+  if (nm(e.hod) === p) c.push("hod");
+  if (nm(e.sup) === p) c.push("lm");
+  if (e.ds && nm(e.ds) === p) c.push("ds");
+  if (e.ext) { if (e.sm && nm(e.sm) === p) c.push("sm"); if (e.dm && nm(e.dm) === p) c.push("dm"); }
+  const ok = c.filter((x) => allow.includes(x));
+  if (!ok.length) return null;
+  if (e.solo && ok.includes("hod")) return "hod";
+  const pref = ({ dsdraft: ["ds", "lm", "sm", "dm", "hod"], draft: ["lm", "hod", "sm", "dm", "ds"], smdraft: ["sm", "dm", "lm", "hod", "ds"], dmdraft: ["dm", "sm", "lm", "hod", "ds"] })[stOf(e.id)] || ["hod", "dm", "sm", "lm", "ds"];
+  return pref.find((x) => ok.includes(x)) || null;
+};
+canEditNow = function (e) {
+  const st = stOf(e.id), sg = stageOf(e), wf = (!!e.ds || !!e.ext) && !e.solo;
+  if (!sg || st === "approved") return false;
+  if (sg === "admin") return true;
+  if (sg === "ds") return st === "dsdraft";
+  if (sg === "lm") return st === "draft" || st === "dsdraft";
+  if (sg === "sm") return st === "smdraft";
+  if (sg === "dm") return st === "dmdraft";
+  if (sg === "hod") return wf ? st === "submitted" : (st === "draft" || st === "submitted");
+  return false;
+};
+
+/* SM / DM comments */
+document.addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (!t.dataset || (t.dataset.f !== "smrem" && t.dataset.f !== "dmrem") || ui.view !== "form") return;
+  curForm()[t.dataset.f] = t.value; touchForm(ui.id);
+});
+
+/* read-only panel of an earlier stage (re-uses the Line Manager panel) */
+const stagePanel = (e, d, title, rate, com, tag) =>
+  lmPanelHTML(Object.assign({}, e, { id: e.id + "-" + tag }), d).split("Line manager assessment").join(title).split("Line manager rating").join(rate).split("Line manager comments").join(com).split("it is kept separate from the HOD’s assessment").join("it is saved separately and is not changed by later assessments");
+
+const syncRetBeforeExt = syncReturnDs;
+syncReturnDs = function () {
+  syncRetBeforeExt();
+  const e = empOf(ui.id), f = formOf(ui.id); if (!e || !e.ext) return;
+  ["sm", "dm"].forEach((k) => {
+    const b = $('[data-wf="return_' + k + '"]'); if (!b) return;
+    const hide = changedFromPrev(e, f, k);
+    b.style.display = hide ? "none" : "";
+    const n = $("#rn_" + k); if (n) n.style.display = hide ? "" : "none";
+  });
+};
+
+function extDecorate() {
+  if (!CLOUD || !CRED || ui.view !== "form") return;
+  const e = empOf(ui.id); if (!e || !e.ext) return;
+  const f = formOf(e.id), st = stOf(e.id), sg = stageOf(e), edit = canEditNow(e), ch = chainOf(e);
+  const btns = $(".wf-btns"), hint = $(".wf > p"), cm = $(".comments");
+  const ipiSec = $("table.ipi") && $("table.ipi").closest(".sec");
+  const nxt = (k) => NL[ch[ch.indexOf(k) + 1]], prv = (k) => NL[ch[ch.indexOf(k) - 1]];
+  const pOk = (k) => promoReady() && promoStepDone(e, k);
+  const head = (t, s) => `<section class="sec stage-h"><h2>${t}</h2><p class="sub">${s}</p></section>`;
+  const panel = (k) => { const d = f[SNAPK[k]] || (k === "lm" ? lmSnapOf(e, f) : null); return d ? stagePanel(e, d, NL[k] + " assessment", NL[k] + " rating", NL[k] + " comments", k) : ""; };
+  const sign = '<div class="sign"><span>Signature</span></div><div class="sign-spc"></div>';
+
+  /* stage tracker: every stage's status (done / with them / pending), its person and its promotion answer - visible to every stage */
+  const wfBox = $(".wf");
+  if (wfBox && wfBox.querySelector(".wf-top") && !wfBox.querySelector(".wf-track")) {
+    const SMAP = { ds: "dsdraft", lm: "draft", sm: "smdraft", dm: "dmdraft", hod: "submitted" };
+    const who = { ds: e.ds, lm: e.sup, sm: e.sm, dm: e.dm, hod: e.hod };
+    const curK = ch.find((k) => SMAP[k] === st), ci = ch.indexOf(curK), pp = promoOf(e.id), steps = (pp && pp.steps) || {};
+    const chips = ch.map((k, i) => {
+      const done = st === "approved" || (ci >= 0 && i < ci), cur = i === ci;
+      const state = done ? "Done" : cur ? "With them now" : "Pending";
+      const pr = steps[k] ? ` · Promotion: ${steps[k].d === "yes" ? "Yes" : "No"}` : "";
+      return `<span class="chip ${done ? "chip-a" : cur ? "chip-b" : "chip-na"}" title="${esc(who[k] || "")}">${esc(NL[k])}${who[k] ? " (" + esc(who[k]) + ")" : ""}: ${state}${pr}</span>`;
+    }).join('<span class="sub" style="align-self:center">→</span>');
+    wfBox.querySelector(".wf-top").insertAdjacentHTML("afterend", `<div class="wf-track" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${chips}</div>`);
+  }
+
+  /* comments: SM / DM boxes always sit at the bottom (LM -> SM -> DM -> HOD), like the LM and HOD boxes.
+     Editable only for the stage that currently holds the form; read-only (and printable) for everybody else. */
+  if (cm) {
+    const lmF = $("#c_lm") && $("#c_lm").closest(".field"), hodF = $("#c_hod") && $("#c_hod").closest(".field");
+    if (sg !== "ds" && (lmF || hodF)) {
+      const html = ["sm", "dm"].filter((k) => ch.includes(k)).map((k) => {
+        const mine = st === k + "draft" && (sg === k || sg === "admin");
+        if (mine) return `<div class="field"><label for="c_${k}rem">${NL[k]} comments *</label><textarea id="c_${k}rem" class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" data-f="${k}rem">${esc(f[k + "rem"])}</textarea>${sign}</div>`;
+        const txt = (f[k + "x"] && f[k + "x"].rem) || f[k + "rem"] || "";
+        return `<div class="field"><label>${NL[k]} comments</label><textarea class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" readonly>${esc(txt)}</textarea>${sign}</div>`;
+      }).join("");
+      if (hodF) hodF.insertAdjacentHTML("beforebegin", html); else lmF.insertAdjacentHTML("afterend", html);
+    }
+    if (sg === "sm" || sg === "dm") { const l = $("#c_lm"); if (l) l.readOnly = true; }
+  }
+
+  /* earlier-stage panels + headings */
+  if ((sg === "sm" || sg === "dm") && edit && ipiSec) {
+    ipiSec.insertAdjacentHTML("beforebegin", ch.slice(ch.indexOf("lm"), ch.indexOf(sg)).map(panel).join("") +
+      head(NL[sg] + " Assessment", `The assessment below starts from the ${prv(sg)}’s submitted assessment. Your changes become the version that goes to the ${nxt(sg)}. Earlier assessments stay saved above and unchanged.`));
+  } else if ((sg === "hod" || sg === "admin") && ipiSec && (st === "submitted" || st === "approved")) {
+    (($(".stage-h") || ipiSec)).insertAdjacentHTML("beforebegin", ["sm", "dm"].map(panel).join(""));
+    const sub = $(".stage-h .sub");
+    if (sub && sg === "hod" && edit) sub.textContent = `The assessment below starts from the ${prv("hod")}’s submitted assessment. You can edit it as HOD; your version becomes the final assessment. Earlier assessments are saved in the records above and stay unchanged.`;
+  }
+  if (!edit && (sg === "sm" || sg === "dm")) {
+    const old = $(".closed-panel");
+    if (old) {
+      const own = f[SNAPK[sg]], ix = ch.indexOf(sg);
+      const prev = ix > 0 ? ch.slice(ch.indexOf("lm"), ix).map(panel).join("") : "";
+      const mineHtml = own
+        ? closedPanelHTML(e, own, NL[sg] + " assessment", NL[sg] + " rating", "Read-only: this is the assessment you submitted.")
+        : `<section class="sec ds-panel closed-panel"><h2>${NL[sg]} assessment</h2><p class="sub">This form has not reached you yet. Current status: <b>${esc(ST_LABEL[st] || st)}</b>. You can assess it, write your comments and select the Promotion Yes / No only when its status is “${esc(ST_LABEL[sg + "draft"])}”.</p></section>`;
+      old.insertAdjacentHTML("beforebegin", prev + mineHtml);
+      old.remove();
+    }
+  }
+
+  /* buttons */
+  if (btns) {
+    ["sm", "dm"].forEach((k) => {
+      if (st !== k + "draft" || (sg !== k && sg !== "admin")) return;
+      const chg = changedFromPrev(e, f, k);
+      btns.insertAdjacentHTML("beforeend",
+        `<button class="btn" data-wf="submit_${k}" ${pOk(k) ? "" : 'data-blocked="1"'}>${ico("right")}Submit to ${nxt(k)}</button>` +
+        `<button class="btn ghost" data-wf="return_${k}"${chg ? ' style="display:none"' : ""}>${ico("left")}Send back to ${prv(k)}</button>` +
+        `<span id="rn_${k}" class="sub" style="${chg ? "" : "display:none;"}align-self:center">You changed the assessment, so it can no longer be sent back to the ${prv(k)}. Submit it to the ${nxt(k)}.</span>`);
+    });
+    const sb = $('[data-wf="submit"]'); if (sb && sb.lastChild) sb.lastChild.textContent = "Submit to " + NL[ch[ch.indexOf("lm") + 1]];
+    const rb = $('[data-wf="return"]'); if (rb && rb.lastChild) rb.lastChild.textContent = "Send back to " + prv("hod");
+    const rn = $("#rNote"); if (rn) rn.textContent = `You changed the assessment, so it can no longer be sent back to the ${prv("hod")}. Approve the final assessment.`;
+  }
+
+  /* hint */
+  if (hint) {
+    if (st === "smdraft" || st === "dmdraft") {
+      const k = st === "smdraft" ? "sm" : "dm";
+      hint.textContent = (sg === k || sg === "admin")
+        ? `Review the earlier assessments above. Complete your assessment and comments, confirm or select the Promotion Yes / No, then click “Submit to ${nxt(k)}”. You can send it back to the ${prv(k)} only if you made no changes to the assessment.`
+        : `This form is with the ${NL[k]} and is locked for you.`;
+    } else if (st === "draft") hint.textContent = hint.textContent.split("Submit to HOD").join("Submit to " + NL[ch[ch.indexOf("lm") + 1]]);
+  }
+}
+const wfDecorateBeforeExt = wfDecorate;
+wfDecorate = function () { wfDecorateBeforeExt(); extDecorate(); };
+
+/* required-field check for the new submit buttons */
+const wfMissingBeforeExt = wfMissing;
+wfMissing = function (action) {
+  if (action !== "submit_sm" && action !== "submit_dm") return wfMissingBeforeExt(action);
+  const id = ui.id, e = empOf(id), k = action === "submit_sm" ? "sm" : "dm";
+  if (!e) return [];
+  const f = formOf(id), miss = [], objs = f.objs || [];
+  $$("#ipiBody textarea[data-f='obj']").forEach((t) => { if (!String(t.value).trim()) miss.push(t); });
+  if (objs.length < 4 || weightTotal(objs) !== 100) { const w = $("#wTotal"); if (w) miss.push(w); }
+  $$("#ipiBody input[data-f='w']").forEach((x) => { if (Number(x.value) > 30) miss.push(x); });
+  $$("select[data-f='bpi']").forEach((x) => { if (x.value === "Select Rating") miss.push(x); });
+  if (!isAdmin() && !String(f[k + "rem"] || "").trim()) { const el = $("#c_" + k + "rem"); if (el) miss.push(el); }
+  if (!(promoReady() && promoStepDone(e, k))) { const c = $(".pr-card"); if (c) miss.push(c); }
+  return miss;
+};
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-wf]"); if (!b) return;
+  const a = b.dataset.wf; if (a !== "submit_sm" && a !== "submit_dm") return;
+  const miss = wfMissing(a); if (!miss.length) return;
+  ev.stopImmediatePropagation(); ev.preventDefault(); flagInvalid(miss, b);
+}, true);
+
+/* actions: submit / return for the extended chain */
+const wfActBeforeExt = wfAct;
+wfAct = async function (action) {
+  const id = ui.id, e = empOf(id);
+  const EXT_ACTS = ["submit_sm", "submit_dm", "return_sm", "return_dm"], GEN_ACTS = ["submit", "return"];
+  if (!e || !CLOUD || !(EXT_ACTS.includes(action) || (e.ext && GEN_ACTS.includes(action)))) return wfActBeforeExt(action);
+  const f0 = formOf(id), ch = chainOf(e);
+  const stg = { submit: "lm", submit_sm: "sm", submit_dm: "dm", return: "hod", return_sm: "sm", return_dm: "dm" }[action];
+  let note = "";
+  if (action.startsWith("submit")) {
+    const key = { lm: "lm", sm: "smrem", dm: "dmrem" }[stg];
+    if (!isAdmin() && !String(f0[key] || "").trim()) return toast(NL[stg] + " comments are required.");
+    const nx = NL[ch[ch.indexOf(stg) + 1]];
+    if (!(await confirmBox("Submit to " + nx + "?", `${e.name} (ID ${id}): the form will go to the ${nx}. After that you cannot edit it unless it is sent back.`, "Submit"))) return;
+  } else {
+    const tg = NL[ch[ch.indexOf(stg) - 1]];
+    note = await askReason("Send back to " + tg, `Reason for sending back (the ${tg} will see this)`, "Send back");
+    if (note === null) return;
+  }
+  setSave("Saving…");
+  run().withSuccessHandler((r) => {
+    S.forms[id] = r; SAVED[id] = JSON.stringify(r); dirty.delete(id);
+    setSave(dirty.size ? `Unsaved changes (${dirty.size}).` : "All changes saved to the Google Sheet");
+    PROMO_FOR = null; render(); window.scrollTo(0, 0); toast(WF_ACT[action] || "Done");
+  }).withFailureHandler((err) => { setSave("Not saved"); toast(errMsg(err)); }).workflow(CRED, id, action, note, dirty.has(id) ? JSON.parse(snap(id)) : null);
+};
 render(); if (CLOUD) startCloud();
 })();
 
