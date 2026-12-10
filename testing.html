@@ -2138,7 +2138,7 @@ wfDecorate = function () {
   if (canApprove && st === "submitted" && !pOk("hod")) hint = "Confirm or change the Promotion recommendation and write your HOD comments before approving.";
 
   const label = st === "dsdraft" ? (last && last.a === "return_ds" ? "Returned to Direct Supervisor" : ST_LABEL.dsdraft) : st === "draft" ? (f.ds ? "With Line Manager – submitted by Direct Supervisor" : "Draft – with Line Manager") : ST_LABEL[st];
-  const retBy = (st === "draft" || st === "dsdraft") && last && (last.a === "return" || last.a === "return_ds");
+  const retBy = ["draft", "dsdraft", "smdraft", "dmdraft"].includes(st) && last && /^return/.test(last.a);
   const ret = retBy ? `<div class="msg bad">${ico("alert", 16)}<span><b>Returned by ${esc(last.by)} (${esc(PLOG_ROLE[last.r] || last.r)}):</b> ${esc(last.n || "(no reason given)")}</span></div>` : "";
   const apr = st === "approved" && f.approvedBy ? `<div class="msg ok">${ico("check", 16)}<span>Approved by ${esc(f.approvedBy)}${f.approvedAt ? " · " + esc(new Date(f.approvedAt).toLocaleString("en-GB")) : ""}</span></div>` : "";
   const btns =
@@ -2550,7 +2550,7 @@ setSave = function (t) {
     if (dd) dd.addEventListener("close", () => SaveFx.hide(true), { once: true });
   };
 })();
-/* ===== SENIOR MANAGER (SM) + DEPUTY MANAGER (DM) STAGES — Technical & Projects only ===== */
+/* ===== DEPUTY DIRECTOR (SM) + DIRECTOR (DM) STAGES — Technical & Projects only ===== */
 ROLE_LABEL.sm = "Senior manager"; ROLE_LABEL.dm = "Deputy manager";
 ROLE_PAGES.sm = ROLE_PAGES.dm = ["guidelines", "dashboard", "employees", "form", "report", "promotions"];
 PLOG_ROLE.sm = "Senior manager"; PLOG_ROLE.dm = "Deputy manager";
@@ -2641,6 +2641,10 @@ function extDecorate() {
   const panel = (k) => { const d = f[SNAPK[k]] || (k === "lm" ? lmSnapOf(e, f) : null); return d ? stagePanel(e, d, NL[k] + " assessment", NL[k] + " rating", NL[k] + " comments", k) : ""; };
   const sign = '<div class="sign"><span>Signature</span></div><div class="sign-spc"></div>';
 
+  /* wording: the Line Manager's next stage is not always the HOD */
+  $$(".stage-h .sub").forEach((x) => { x.textContent = x.textContent.split("go to the HOD").join("go to the " + nxt("lm")); });
+  const rdsN = $("#rdsNote"); if (rdsN) rdsN.textContent = rdsN.textContent.split("Submit it to the HOD").join("Submit it to the " + nxt("lm"));
+
   /* stage tracker: every stage's status (done / with them / pending), its person and its promotion answer - visible to every stage */
   const wfBox = $(".wf");
   if (wfBox && wfBox.querySelector(".wf-top") && !wfBox.querySelector(".wf-track")) {
@@ -2663,9 +2667,9 @@ function extDecorate() {
     if (sg !== "ds" && (lmF || hodF)) {
       const html = ["sm", "dm"].filter((k) => ch.includes(k)).map((k) => {
         const mine = st === k + "draft" && (sg === k || sg === "admin");
-        if (mine) return `<div class="field"><label for="c_${k}rem">${NL[k]} comments *</label><textarea id="c_${k}rem" class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" data-f="${k}rem">${esc(f[k + "rem"])}</textarea>${sign}</div>`;
+        if (mine) return `<div class="field cm-${k}"><label for="c_${k}rem">${NL[k]} comments *</label><textarea id="c_${k}rem" class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" data-f="${k}rem">${esc(f[k + "rem"])}</textarea>${sign}</div>`;
         const txt = (f[k + "x"] && f[k + "x"].rem) || f[k + "rem"] || "";
-        return `<div class="field"><label>${NL[k]} comments</label><textarea class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" readonly>${esc(txt)}</textarea>${sign}</div>`;
+        return `<div class="field cm-${k}"><label>${NL[k]} comments</label><textarea class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" readonly>${esc(txt)}</textarea>${sign}</div>`;
       }).join("");
       if (hodF) hodF.insertAdjacentHTML("beforebegin", html); else lmF.insertAdjacentHTML("afterend", html);
     }
@@ -2770,6 +2774,45 @@ wfAct = async function (action) {
     PROMO_FOR = null; render(); window.scrollTo(0, 0); toast(WF_ACT[action] || "Done");
   }).withFailureHandler((err) => { setSave("Not saved"); toast(errMsg(err)); }).workflow(CRED, id, action, note, dirty.has(id) ? JSON.parse(snap(id)) : null);
 };
+/* ===== PRINT: Deputy Director / Director comments always appear when they exist; every comment is printed fully inside its box ===== */
+function cmDecorate() {
+  if (!CLOUD || !CRED || ui.view !== "form") return;
+  const e = empOf(ui.id), cm = $(".comments"); if (!e || !cm) return;
+  const f = formOf(e.id), sign = '<div class="sign"><span>Signature</span></div><div class="sign-spc"></div>';
+  ["sm", "dm"].forEach((k) => {
+    if ($(".cm-" + k, cm)) return;
+    const txt = (f[k + "x"] && f[k + "x"].rem) || f[k + "rem"] || "";
+    if (!String(txt).trim()) return;                 // employees without this stage keep only their own comment boxes
+    const hodF = $("#c_hod") && $("#c_hod").closest(".field");
+    const html = `<div class="field cm-${k}"><label>${NL[k]} comments</label><textarea class="cell-in" style="min-height:140px;overflow:auto;resize:vertical" readonly>${esc(txt)}</textarea>${sign}</div>`;
+    if (hodF) hodF.insertAdjacentHTML("beforebegin", html); else cm.insertAdjacentHTML("beforeend", html);
+  });
+}
+const wfDecorateBeforeCm = wfDecorate;
+wfDecorate = function () { wfDecorateBeforeCm(); cmDecorate(); };
+window.addEventListener("beforeprint", () => {
+  $$(".comments .field").forEach((fl) => {
+    const ta = $("textarea", fl); if (!ta || fl.classList.contains("emp-field")) return;
+    if (!ta.value.trim() && (fl.classList.contains("cm-sm") || fl.classList.contains("cm-dm"))) { fl.classList.add("pt-hide"); return; }
+    const d = document.createElement("div"); d.className = "pt-mirror"; d.textContent = ta.value;
+    ta.insertAdjacentElement("afterend", d); fl.classList.add("pt-on");
+  });
+});
+window.addEventListener("afterprint", () => {
+  $$(".pt-mirror").forEach((d) => d.remove());
+  $$(".comments .pt-on,.comments .pt-hide").forEach((fl) => fl.classList.remove("pt-on", "pt-hide"));
+});
+
+/* ===== NAMES: SM = Deputy Director, DM = Director (display names only; internal keys sm / dm unchanged) ===== */
+ROLE_LABEL.sm = "Deputy director"; ROLE_LABEL.dm = "Director";
+PLOG_ROLE.sm = "Deputy director"; PLOG_ROLE.dm = "Director";
+ST_LABEL.smdraft = "Draft – with Deputy Director"; ST_LABEL.dmdraft = "Draft – with Director";
+ST_SHORT.smdraft = "With Deputy Director"; ST_SHORT.dmdraft = "With Director";
+WF_ACT.submit_sm = "Sent onward by Deputy Director"; WF_ACT.submit_dm = "Sent to HOD by Director";
+WF_ACT.return_sm = "Returned by Deputy Director"; WF_ACT.return_dm = "Returned by Director";
+WF_ACT.submit = "Submitted to next stage"; WF_ACT.return = "Sent back to previous stage";
+NL.sm = "Deputy Director"; NL.dm = "Director";
+STEP_LBL.sm = "Deputy director"; STEP_LBL.dm = "Director";
 render(); if (CLOUD) startCloud();
 })();
 
@@ -2876,6 +2919,23 @@ body.no-print-role [data-act="print"]{display:none!important}
   html body .comments .sign{height:42px!important;margin-top:6px!important}
   html body .comments .sign span{font-size:8.5px!important;bottom:-11px!important}
   html body .sec-actions,html body .msgs{display:none!important}
+}
+.pt-mirror{display:none}
+</style>
+<style id="print-comments">
+/* ===== PRINT ONLY: all comments are shown in full; the employee box is large for handwriting ===== */
+@media print{
+  /* every comment box (DS, LM, Deputy Director, Director, HOD) grows with its text, so nothing is cut off */
+  html body .comments{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px 14px!important;break-inside:auto!important;page-break-inside:auto!important}
+  html body .comments .field{display:block!important;break-inside:avoid;page-break-inside:avoid;padding-bottom:12px!important}
+  html body .comments .field:not(.emp-field) textarea{height:auto!important;field-sizing:content;min-height:40px!important;max-height:none!important;overflow:visible!important;white-space:pre-wrap!important;border:1px solid #9db8a8!important;border-radius:4px!important;padding:4px 6px!important;font-size:9.5px!important;line-height:1.3!important}
+  /* employee comments: full width, big empty box to write by hand */
+  html body .comments .emp-field{display:block!important;grid-column:1/-1!important}
+  html body .comments .emp-field textarea,html body .comments #c_emp{field-sizing:fixed;height:45mm!important;min-height:45mm!important;overflow:hidden!important;border:1px solid #6f8f7d!important;border-radius:4px!important;padding:5px 7px!important;font-size:9.5px!important}
+  html body .comments .emp-field .sign{height:36px!important}
+  html body .comments .pt-on textarea{display:none!important}
+  html body .comments .pt-hide{display:none!important}
+  html body .comments .pt-mirror{display:block!important;white-space:pre-wrap;overflow-wrap:anywhere;min-height:40px;border:1px solid #9db8a8;border-radius:4px;padding:4px 6px;font-size:9.5px;line-height:1.3;color:#000}
 }
 </style>
 <script id="print-patch-js">
